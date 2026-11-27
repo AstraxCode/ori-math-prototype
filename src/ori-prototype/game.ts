@@ -389,10 +389,11 @@ export class OriGameEngine {
         p.invulnTimer = Math.max(p.invulnTimer, DASH_DURATION + 0.08);
         p.vx = p.facing * DASH_SPEED;
         p.vy = 0;
-        p.squashX = 1.35;
-        p.squashY = 0.74;
+        p.squashX = 1.38;
+        p.squashY = 0.72;
+        this.triggerShake(0.12, 4);
         oriAudio.playDash();
-        this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#7dd3fc', 10);
+        this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#bae6fd', 12);
 
         if (this.progress.equippedSkills.includes('dash_shockwave')) {
           this.castSkill('dash_shockwave');
@@ -404,13 +405,16 @@ export class OriGameEngine {
       p.dashTimer -= dt;
       p.vx = p.facing * DASH_SPEED;
       p.vy = 0;
-      this.afterimages.push({ x: p.x, y: p.y, w: p.w, h: p.h, life: 0.16 });
+      this.afterimages.push({ x: p.x, y: p.y, w: p.w, h: p.h, life: 0.22 });
     } else {
       // Horizontal movement
       const targetVx = moveDir * MOVE_SPEED;
       const accel = p.grounded ? 2600 : 1800;
       if (p.vx < targetVx) p.vx = Math.min(targetVx, p.vx + accel * dt);
       else if (p.vx > targetVx) p.vx = Math.max(targetVx, p.vx - accel * dt);
+      if (Math.abs(p.vx) > 90) {
+        this.afterimages.push({ x: p.x, y: p.y, w: p.w, h: p.h, life: 0.22 });
+      }
 
       // Gravity & wall-slide
       p.vy += GRAVITY * dt;
@@ -1171,10 +1175,13 @@ export class OriGameEngine {
       if (enemy.hp > 0) this.renderEnemy(ctx, enemy);
     }
 
-    // Afterimages
+    // Variant A soft cyan afterimage trail
     for (const ai of this.afterimages) {
-      ctx.fillStyle = `rgba(125, 211, 252, ${ai.life * 2.5})`;
-      ctx.fillRect(ai.x, ai.y, ai.w, ai.h);
+      const alpha = Math.max(0, (ai.life / 0.22) * 0.38);
+      ctx.fillStyle = `rgba(125, 211, 252, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(ai.x + ai.w / 2, ai.y + ai.h * 0.5, 11, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Player (Glowing Spirit)
