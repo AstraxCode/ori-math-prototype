@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PROTOTYPE — 3D Granny Algebra</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+      body {
+        overflow: hidden;
+        background: #070709;
+        color: #ece6df;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+
+      /* Crosshair */
+      #crosshair {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: 8px;
+        height: 8px;
+        margin: -4px 0 0 -4px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.75);
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      /* Top-left objective & key status */
+      #hud-top-left {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        background: rgba(12, 12, 16, 0.75);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 13px;
+        line-height: 1.5;
+        z-index: 15;
+        max-width: 300px;
+      }
+      .proto-badge {
+        display: inline-block;
+        background: #b91c1c;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        padding: 2px 6px;
+        border-radius: 4px;
+        margin-bottom: 4px;
+      }
+
+      /* Top-right Prototype State Monitor */
+      #state-monitor {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        background: rgba(12, 12, 16, 0.8);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 12px;
+        line-height: 1.55;
+        min-width: 220px;
+        z-index: 15;
+        font-variant-numeric: tabular-nums;
+      }
+      #state-monitor h4 {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #9ca3af;
+        margin-bottom: 4px;
+      }
+      .state-pill {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 11px;
+      }
+      .state-Patrol { background: #1f2937; color: #93c5fd; }
+      .state-Investigate { background: #78350f; color: #fde68a; }
+      .state-Chase { background: #7f1d1d; color: #fecaca; }
+      .state-Catch { background: #dc2626; color: #fff; }
+
+      /* Interaction Prompt */
+      #interact-prompt {
+        position: fixed;
+        bottom: 28%;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(12, 12, 16, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        padding: 8px 16px;
+        border-radius: 6px;
+        font-size: 14px;
+        font-weight: 600;
+        display: none;
+        z-index: 15;
+      }
+
+      /* Non-blocking Floating Algebra Lock HUD */
+      #algebra-hud {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(440px, 92vw);
+        background: rgba(14, 15, 20, 0.9);
+        border: 1px solid rgba(234, 179, 8, 0.55);
+        border-radius: 12px;
+        padding: 16px 18px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7);
+        display: none;
+        z-index: 20;
+      }
+      #algebra-hud-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        color: #fbbf24;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        margin-bottom: 8px;
+      }
+      #algebra-equation {
+        font-size: 28px;
+        font-weight: 700;
+        text-align: center;
+        letter-spacing: 0.03em;
+        margin: 8px 0 14px;
+        color: #ffffff;
+      }
+      #algebra-choices {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+      }
+      .choice-btn {
+        background: #1f2430;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #f3f4f6;
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        transition: background 0.1s;
+      }
+      .choice-btn:hover {
+        background: #2c3344;
+      }
+      .choice-key {
+        background: rgba(255, 255, 255, 0.12);
+        border-radius: 4px;
+        padding: 2px 6px;
+        font-size: 12px;
+        color: #fbbf24;
+      }
+      #algebra-feedback {
+        margin-top: 10px;
+        text-align: center;
+        font-size: 13px;
+        min-height: 18px;
+        font-weight: 600;
+      }
+
+      /* Noise visual ping */
+      #noise-banner {
+        position: fixed;
+        top: 22%;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(185, 28, 28, 0.9);
+        border: 1px solid #fca5a5;
+        color: #fff;
+        padding: 8px 18px;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 14px;
+        letter-spacing: 0.06em;
+        display: none;
+        z-index: 25;
+      }
+
+      /* Fullscreen overlays: Start / Win / Jumpscare */
+      .overlay-screen {
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 5, 8, 0.88);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 24px;
+        z-index: 40;
+      }
+      .overlay-screen h1 {
+        font-size: 40px;
+        margin-bottom: 10px;
+        letter-spacing: 0.03em;
+      }
+      .overlay-screen p {
+        max-width: 480px;
+        color: #cbd5e1;
+        margin-bottom: 20px;
+        line-height: 1.5;
+      }
+      .primary-btn {
+        background: #b91c1c;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 12px 24px;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .primary-btn:hover {
+        background: #dc2626;
+      }
+      #caught-screen {
+        background: radial-gradient(circle, rgba(153, 27, 27, 0.95), rgba(10, 0, 0, 0.98));
+        display: none;
+      }
+      #win-screen {
+        background: radial-gradient(circle, rgba(20, 83, 45, 0.92), rgba(5, 12, 8, 0.96));
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="crosshair"></div>
+
+    <div id="hud-top-left">
+      <div class="proto-badge">THROW-AWAY PROTOTYPE</div>
+      <div id="objective-text">Objective: Sneak into the hallway, unlock the Cabinet (Algebra Lock 1) to get the Master Key.</div>
+      <div style="margin-top: 6px; color: #9ca3af; font-size: 12px;">
+        WASD: Move &bull; Mouse: Look &bull; E: Interact &bull; 1-4: Answer
+      </div>
+    </div>
+
+    <div id="state-monitor">
+      <h4>Prototype State</h4>
+      <div>Granny AI: <span id="st-granny" class="state-pill state-Patrol">Patrol</span></div>
+      <div>Granny Dist: <span id="st-dist">--</span> m</div>
+      <div>Master Key: <span id="st-key">No</span></div>
+      <div>Lock 1 (Cabinet): <span id="st-lock1">Locked</span></div>
+      <div>Lock 2 (Exit): <span id="st-lock2">Locked</span></div>
+      <div>Last Noise: <span id="st-noise">None</span></div>
+    </div>
+
+    <div id="interact-prompt"></div>
+    <div id="noise-banner">NOISE EMITTED — GRANNY IS INVESTIGATING!</div>
+
+    <div id="algebra-hud">
+      <div id="algebra-hud-header">
+        <span id="algebra-lock-title">ALGEBRA LOCK</span>
+        <span>Press [1-4] or Click &bull; [E] Close</span>
+      </div>
+      <div id="algebra-equation">3x - 5 = 10</div>
+      <div id="algebra-choices">
+        <button class="choice-btn" data-idx="0"><span class="choice-key">1</span><span>x = ?</span></button>
+        <button class="choice-btn" data-idx="1"><span class="choice-key">2</span><span>x = ?</span></button>
+        <button class="choice-btn" data-idx="2"><span class="choice-key">3</span><span>x = ?</span></button>
+        <button class="choice-btn" data-idx="3"><span class="choice-key">4</span><span>x = ?</span></button>
+      </div>
+      <div id="algebra-feedback"></div>
+    </div>
+
+    <div id="start-screen" class="overlay-screen">
+      <div class="proto-badge" style="font-size: 12px; margin-bottom: 10px;">PROTOTYPE</div>
+      <h1>Granny Algebra</h1>
+      <p>
+        You wake up in the bedroom. Sneak into the hallway, solve <strong>Algebra Lock 1</strong> on the cabinet for the <strong>Master Key</strong>, then unlock the <strong>Exit Door</strong>.
+        <br /><br />
+        Wrong answers emit <strong>Noise</strong> that lures Granny straight to you. The world keeps running while you solve!
+      </p>
+      <button id="start-btn" class="primary-btn">Click to Enter House</button>
+    </div>
+
+    <div id="caught-screen" class="overlay-screen">
+      <h1>GRANNY CAUGHT YOU!</h1>
+      <p>Granny heard you or spotted you in the hallway.</p>
+      <button id="restart-caught-btn" class="primary-btn">Try Again</button>
+    </div>
+
+    <div id="win-screen" class="overlay-screen">
+      <h1>YOU ESCAPED!</h1>
+      <p>You solved both Algebra Locks and slipped past Granny.</p>
+      <button id="restart-win-btn" class="primary-btn" style="background: #15803d;">Play Again</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
