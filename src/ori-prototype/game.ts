@@ -84,6 +84,12 @@ export class OriGameEngine {
     comboStep: 0,
     skillCooldowns: [0, 0] as [number, number],
     standingPlatform: null as Platform | null,
+    squashX: 1,
+    squashY: 1,
+    lean: 0,
+    slashAnimTimer: 0,
+    skillAnimTimer: 0,
+    skillAnimColor: '#34d399',
   };
 
   private keys = new Set<string>();
@@ -360,6 +366,8 @@ export class OriGameEngine {
     if (p.dashCooldownTimer > 0) p.dashCooldownTimer -= dt;
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.attackCooldown > 0) p.attackCooldown -= dt;
+    if (p.slashAnimTimer > 0) p.slashAnimTimer = Math.max(0, p.slashAnimTimer - dt);
+    if (p.skillAnimTimer > 0) p.skillAnimTimer = Math.max(0, p.skillAnimTimer - dt);
     for (let i = 0; i < 2; i++) {
       if (p.skillCooldowns[i] > 0) p.skillCooldowns[i] = Math.max(0, p.skillCooldowns[i] - dt);
     }
@@ -381,6 +389,8 @@ export class OriGameEngine {
         p.invulnTimer = Math.max(p.invulnTimer, DASH_DURATION + 0.08);
         p.vx = p.facing * DASH_SPEED;
         p.vy = 0;
+        p.squashX = 1.35;
+        p.squashY = 0.74;
         oriAudio.playDash();
         this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#7dd3fc', 10);
 
@@ -430,6 +440,8 @@ export class OriGameEngine {
         p.grounded = false;
         p.coyoteTimer = 0;
         p.jumpsLeft = 1;
+        p.squashX = 0.76;
+        p.squashY = 1.32;
         oriAudio.playJump(false);
         this.spawnBurst(p.x + p.w / 2, p.y + p.h, '#e0f2fe', 7);
       } else if (p.onWall !== 0) {
@@ -437,11 +449,15 @@ export class OriGameEngine {
         p.vx = -p.onWall * 380;
         p.facing = (-p.onWall) as 1 | -1;
         p.jumpsLeft = 1;
+        p.squashX = 0.78;
+        p.squashY = 1.28;
         oriAudio.playJump(false);
         this.spawnBurst(p.onWall === 1 ? p.x + p.w : p.x, p.y + p.h / 2, '#bae6fd', 8);
       } else if (p.jumpsLeft > 0) {
         p.vy = DOUBLE_JUMP_VEL;
         p.jumpsLeft -= 1;
+        p.squashX = 0.76;
+        p.squashY = 1.32;
         oriAudio.playJump(true);
         this.spawnBurst(p.x + p.w / 2, p.y + p.h, '#7dd3fc', 10);
       }
@@ -499,6 +515,14 @@ export class OriGameEngine {
     if (wasGrounded && !p.grounded && p.vy >= 0) {
       p.coyoteTimer = 0.1;
     }
+    if (!wasGrounded && p.grounded) {
+      p.squashX = 1.34;
+      p.squashY = 0.72;
+      this.spawnBurst(p.x + p.w / 2, p.y + p.h, '#cbd5e1', 6);
+    }
+    p.squashX += (1 - p.squashX) * Math.min(1, dt * 9);
+    p.squashY += (1 - p.squashY) * Math.min(1, dt * 9);
+    p.lean = p.vx * 0.00055;
 
     // Fall out of bounds safety
     if (p.y > this.level.height + 80) {
@@ -546,6 +570,10 @@ export class OriGameEngine {
     if (weapon.id === 'spirit_edge') {
       oriAudio.playSlash();
       p.comboStep = (p.comboStep + 1) % 3;
+      p.slashAnimTimer = 0.2;
+      p.squashX = 1.22;
+      p.squashY = 0.84;
+      p.vx += p.facing * 110;
       const reach = 74;
       const hitBox: Rect = {
         x: p.facing === 1 ? cx - 6 : cx - reach,
@@ -610,6 +638,10 @@ export class OriGameEngine {
     const cy = p.y + p.h / 2;
     const lvl = this.progress.skillLevels[skillId] || 1;
     oriAudio.playSkill();
+    p.skillAnimTimer = 0.36;
+    p.skillAnimColor = SKILLS[skillId].color;
+    p.squashX = 0.8;
+    p.squashY = 1.28;
 
     if (skillId === 'light_burst') {
       const radius = 125 + lvl * 12;
@@ -1151,22 +1183,34 @@ export class OriGameEngine {
     // Slashes / Bursts
     for (const sl of this.slashes) {
       const alpha = Math.max(0, sl.life / sl.maxLife);
+      const progress = 1 - alpha;
       ctx.save();
       ctx.strokeStyle = sl.color;
       ctx.globalAlpha = alpha;
-      ctx.lineWidth = sl.kind === 'slash' ? 5 : 4;
+      ctx.lineWidth = sl.kind === 'slash' ? (1 - progress * 0.55) * 8 : 4;
+      ctx.lineCap = 'round';
       ctx.shadowColor = sl.color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 16;
       ctx.beginPath();
       if (sl.kind === 'slash') {
-        const startAngle = sl.facing === 1 ? -0.9 : Math.PI - 0.9;
-        const endAngle = sl.facing === 1 ? 0.9 : Math.PI + 0.9;
-        ctx.arc(sl.x - sl.facing * 14, sl.y, sl.radius, startAngle, endAngle);
+        const sweepDir = this.player.comboStep % 2 === 0 ? 1 : -1;
+        const baseAngle = sl.facing === 1 ? 0 : Math.PI;
+        const startAngle = baseAngle - sweepDir * 1.1;
+        const endAngle = startAngle + sweepDir * 2.2 * Math.min(1, progress * 1.35);
+        const cx = sl.x - sl.facing * 14;
+        ctx.arc(cx, sl.y, sl.radius + progress * 8, Math.min(startAngle, endAngle), Math.max(startAngle, endAngle));
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = (1 - progress * 0.7) * 3;
+        ctx.beginPath();
+        ctx.arc(cx, sl.y, sl.radius - 3 + progress * 8, Math.min(startAngle, endAngle), Math.max(startAngle, endAngle));
+        ctx.stroke();
       } else {
         const expand = (1 - alpha * 0.5) * sl.radius;
         ctx.arc(sl.x, sl.y, expand, 0, Math.PI * 2);
+        ctx.stroke();
       }
-      ctx.stroke();
       ctx.restore();
     }
 
@@ -1245,19 +1289,49 @@ export class OriGameEngine {
   }
 
   private renderParallax(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    // Distant pillars / trees
-    ctx.fillStyle = 'rgba(10, 28, 42, 0.55)';
-    for (let i = 0; i < 12; i++) {
-      const px = ((i * 230 - this.camX * 0.22) % (w + 260)) - 130;
-      ctx.fillRect(px, 90 + (i % 3) * 40, 44, h);
+    // Layer 1: Distant misty mountain ridges
+    ctx.fillStyle = 'rgba(8, 36, 48, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w + 80; x += 80) {
+      const wx = x + this.camX * 0.12;
+      const y = h * 0.52 + Math.sin(wx * 0.004) * 50 + Math.cos(wx * 0.009) * 24;
+      ctx.lineTo(x, y);
     }
-    // Ambient glowing motes
-    for (const m of this.ambientMotes) {
-      const mx = ((m.x - this.camX * 0.45 + Math.sin(this.time + m.p) * 18) % w + w) % w;
-      const my = ((m.y - this.time * m.s * 0.3) % h + h) % h;
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Layer 2: Volumetric god-rays
+    for (let i = 0; i < 5; i++) {
+      const rx = ((i * 340 - this.camX * 0.25) % (w + 400) + (w + 400)) % (w + 400) - 200;
+      const beamGrad = ctx.createLinearGradient(rx, 0, rx + 120, h);
+      beamGrad.addColorStop(0, 'rgba(125, 211, 252, 0.09)');
+      beamGrad.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = beamGrad;
       ctx.beginPath();
-      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx + 95, 0);
+      ctx.lineTo(rx + 250, h);
+      ctx.lineTo(rx + 90, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Layer 3: Distant ancient tree trunks
+    ctx.fillStyle = 'rgba(6, 28, 34, 0.55)';
+    for (let i = 0; i < 12; i++) {
+      const px = ((i * 230 - this.camX * 0.36) % (w + 260) + (w + 260)) % (w + 260) - 130;
+      ctx.fillRect(px, 80 + (i % 3) * 40, 44, h);
+    }
+
+    // Layer 4: Ambient bioluminescent motes
+    for (const m of this.ambientMotes) {
+      const mx = ((m.x - this.camX * 0.5 + Math.sin(this.time + m.p) * 20) % w + w) % w;
+      const my = ((m.y - this.time * m.s * 0.32) % h + h) % h;
+      ctx.fillStyle = 'rgba(167, 243, 208, 0.42)';
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r * 1.2, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1268,12 +1342,17 @@ export class OriGameEngine {
     ctx.shadowBlur = 16;
 
     if (item.kind === 'white_tree') {
-      // Ancestral White Tree silhouette
-      ctx.fillStyle = '#e2e8f0';
+      // Ancestral White Tree with breathing canopy & spirit core
+      const pulse = Math.sin(this.time * 1.8) * 3;
+      ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(item.x + 36, item.y + 60, 24, item.h - 60);
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
-      ctx.arc(item.x + 48, item.y + 54, 46, 0, Math.PI * 2);
+      ctx.arc(item.x + 48, item.y + 54, 46 + pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.arc(item.x + 48, item.y + 54, 14 + Math.sin(this.time * 3) * 2, 0, Math.PI * 2);
       ctx.fill();
     } else if (item.kind === 'shrine') {
       ctx.fillStyle = '#0284c7';
@@ -1283,11 +1362,19 @@ export class OriGameEngine {
       ctx.arc(item.x + item.w / 2, item.y + 24, 18, 0, Math.PI * 2);
       ctx.fill();
     } else if (item.kind === 'shopkeeper') {
+      const breath = Math.sin(this.time * 2.6) * 2;
+      const lanternSwing = Math.sin(this.time * 3.5) * 4;
       ctx.fillStyle = '#b45309';
-      ctx.fillRect(item.x + 10, item.y + 24, item.w - 20, item.h - 24);
+      ctx.fillRect(item.x + 10, item.y + 24 + breath, item.w - 20, item.h - 24 - breath);
       ctx.fillStyle = '#fde68a';
       ctx.beginPath();
-      ctx.arc(item.x + item.w / 2, item.y + 18, 14, 0, Math.PI * 2);
+      ctx.arc(item.x + item.w / 2, item.y + 18 + breath, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#fcd34d';
+      ctx.beginPath();
+      ctx.arc(item.x + item.w + 4 + lanternSwing, item.y + 38, 5, 0, Math.PI * 2);
       ctx.fill();
     } else {
       // Portal / Gate
@@ -1324,32 +1411,41 @@ export class OriGameEngine {
     if (blink) return;
 
     ctx.save();
-    ctx.shadowColor = '#7dd3fc';
-    ctx.shadowBlur = 16;
+    ctx.translate(p.x + p.w / 2, p.y + p.h);
+    const attackLean = p.slashAnimTimer > 0 ? p.facing * 0.24 * (p.slashAnimTimer / 0.2) : 0;
+    ctx.rotate(p.lean + attackLean);
+    ctx.scale(p.squashX, p.squashY);
+
+    ctx.shadowColor = p.skillAnimTimer > 0 ? p.skillAnimColor : '#7dd3fc';
+    ctx.shadowBlur = p.skillAnimTimer > 0 ? 28 : 16;
 
     // Glowing spirit body
-    ctx.fillStyle = '#f0f9ff';
+    ctx.fillStyle = p.skillAnimTimer > 0 ? '#ffffff' : '#f0f9ff';
     ctx.beginPath();
-    ctx.roundRect(p.x + 4, p.y + 10, p.w - 8, p.h - 10, 8);
+    ctx.roundRect(-11, -p.h + 10, 22, p.h - 10, 8);
     ctx.fill();
 
-    // Spirit head + ears
+    // Spirit head + organic flowing ribbon
     ctx.beginPath();
-    ctx.arc(p.x + p.w / 2, p.y + 11, 10, 0, Math.PI * 2);
+    ctx.arc(0, -p.h + 11, 10, 0, Math.PI * 2);
     ctx.fill();
 
-    // Flowing ear/ribbon
     ctx.beginPath();
-    ctx.moveTo(p.x + p.w / 2, p.y + 6);
-    ctx.lineTo(p.x + p.w / 2 - p.facing * 16, p.y - 3 + Math.sin(this.time * 10) * 2);
-    ctx.lineTo(p.x + p.w / 2 - p.facing * 6, p.y + 12);
+    ctx.moveTo(0, -p.h + 6);
+    ctx.quadraticCurveTo(
+      -p.facing * 12,
+      -p.h - 6 + Math.sin(this.time * 12) * 3,
+      -p.facing * 20,
+      -p.h + 1 + Math.cos(this.time * 10) * 4
+    );
+    ctx.lineTo(-p.facing * 6, -p.h + 12);
     ctx.closePath();
     ctx.fill();
 
     // Eye
     ctx.shadowBlur = 0;
     ctx.fillStyle = '#0284c7';
-    ctx.fillRect(p.x + p.w / 2 + p.facing * 3 - 1, p.y + 9, 3, 4);
+    ctx.fillRect(p.facing * 3 - 1, -p.h + 9, 3, 4);
     ctx.restore();
   }
 
@@ -1357,26 +1453,40 @@ export class OriGameEngine {
     ctx.save();
     const isHurt = e.hurtFlash > 0;
     if (e.kind === 'crawler') {
+      const bob = Math.abs(Math.sin(this.time * 10)) * -3;
       ctx.fillStyle = isHurt ? '#ffffff' : '#fb7185';
-      ctx.fillRect(e.x, e.y + 8, e.w, e.h - 8);
+      ctx.beginPath();
+      ctx.roundRect(e.x, e.y + 8 + bob, e.w, e.h - 8 - bob, 8);
+      ctx.fill();
       ctx.fillStyle = '#881337';
-      ctx.fillRect(e.x + 4, e.y + 14, 8, 6);
-      ctx.fillRect(e.x + e.w - 12, e.y + 14, 8, 6);
+      ctx.fillRect(e.x + 4, e.y + 14 + bob, 8, 6);
+      ctx.fillRect(e.x + e.w - 12, e.y + 14 + bob, 8, 6);
     } else if (e.kind === 'wisp') {
+      const floatY = Math.sin(this.time * 4.2) * 5;
       ctx.shadowColor = '#f43f5e';
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 16;
       ctx.fillStyle = isHurt ? '#ffffff' : '#fda4af';
       ctx.beginPath();
-      ctx.arc(e.x + e.w / 2, e.y + e.h / 2, e.w / 2, 0, Math.PI * 2);
+      ctx.arc(e.x + e.w / 2, e.y + e.h / 2 + floatY, e.w / 2, 0, Math.PI * 2);
       ctx.fill();
     } else if (e.kind === 'boss') {
       const telegraph = e.bossState === 'telegraph_charge' || e.bossState === 'telegraph_slam';
+      const hover = Math.sin(this.time * 2) * 4 - (telegraph ? 12 : 0);
       ctx.shadowColor = e.bossPhase === 2 ? '#e879f9' : '#a855f7';
-      ctx.shadowBlur = telegraph ? 28 : 16;
+      ctx.shadowBlur = telegraph ? 30 : 16;
       ctx.fillStyle = isHurt ? '#ffffff' : telegraph ? '#f0abfc' : '#6b21a8';
-      ctx.fillRect(e.x, e.y, e.w, e.h);
+      ctx.beginPath();
+      ctx.roundRect(e.x, e.y + hover, e.w, e.h, 14);
+      ctx.fill();
       ctx.fillStyle = '#fde047';
-      ctx.fillRect(e.x + (e.facing === 1 ? 52 : 16), e.y + 22, 16, 10);
+      ctx.fillRect(e.x + (e.facing === 1 ? 52 : 16), e.y + 22 + hover, 16, 10);
+      if (telegraph) {
+        ctx.strokeStyle = 'rgba(240, 171, 252, 0.75)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(e.x + e.w / 2, e.y + e.h - 2, e.w * 0.9, 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Small HP bar above non-boss enemies
