@@ -1,6 +1,6 @@
 // THROW-AWAY PROTOTYPE: Weapon, Skill, Shopkeeper, and White Tree gacha catalog
 
-import { PlayerProgress, SkillDef, SkillId, WeaponDef, WeaponId } from './types';
+import type { PlayerProgress, SkillDef, SkillId, WeaponDef, WeaponId } from './types.ts';
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   spirit_edge: {
@@ -60,7 +60,7 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   },
 };
 
-export const GACHA_COST = 50;
+export const GACHA_COST = 120;
 export const GACHA_DUPLICATE_REFUND = 20;
 
 export type GachaItem =
@@ -105,9 +105,9 @@ export function createInitialProgress(): PlayerProgress {
 }
 
 export function getStatUpgradeCost(count: number): number {
-  return Math.min(80, 30 + count * 15);
+  return Math.min(180, 45 + count * 30);
 }
 
 export function getSkillUpgradeCost(level: number): number {
-  return Math.min(80, 35 + (level - 1) * 20);
+  return Math.min(180, 60 + (level - 1) * 40);
 }

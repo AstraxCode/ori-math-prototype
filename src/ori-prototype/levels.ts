@@ -79,8 +79,8 @@ export function buildLevel(zone: ZoneId, stage1Cleared: boolean): LevelData {
           y: 480,
           w: 76,
           h: 100,
-          label: 'Algebra Shrine',
-          sublabel: '[E] Solve equations for Coins',
+          label: 'Math Shrine',
+          sublabel: '[E] Solve math streaks for Coins',
           color: '#38bdf8',
         },
         {
@@ -102,7 +102,7 @@ export function buildLevel(zone: ZoneId, stage1Cleared: boolean): LevelData {
           w: 96,
           h: 170,
           label: 'White Tree',
-          sublabel: '[E] Gacha Pull (50 Coins)',
+          sublabel: '[E] Gacha Pull (120 Coins)',
           color: '#f8fafc',
         },
         {

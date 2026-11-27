@@ -1,6 +1,16 @@
 // THROW-AWAY PROTOTYPE: 2D Ori Algebra entry point, HUD & Hub overlays
 
-import { AlgebraTier, computeCoinReward, generateShrineQuestion } from './algebra';
+import { type ShrineTopic } from './mathShrine';
+import {
+  answerShrineQuestion,
+  createShrineRunState,
+  SHRINE_QUESTION_TIME_LIMIT,
+  tickQte,
+  tickShrineTimer,
+  TIER_COIN_REWARDS,
+  triggerQteHit,
+  type ShrineRunState,
+} from './shrineFlow';
 import { oriAudio } from './audio';
 import {
   createInitialProgress,
@@ -42,9 +52,15 @@ const btnLoadout = document.getElementById('btn-loadout')!;
 const btnReset = document.getElementById('btn-reset')!;
 
 let activeModal: InteractableKind | 'loadout' | 'victory' | null = null;
-let shrineTier: AlgebraTier = 1;
-let currentQuestion = generateShrineQuestion(shrineTier);
-let shrineFeedback = 'Solve equations to earn Coins. Streaks boost payouts!';
+let shrineRun: ShrineRunState = createShrineRunState();
+let shrineRafId: number | null = null;
+let shrineLastFrameMs = 0;
+
+const TOPIC_LABELS: Record<ShrineTopic, string> = {
+  probability: 'Basic Probability',
+  permutation: 'Permutations',
+  combination: 'Combinations',
+};
 
 const engine = new OriGameEngine(canvas, progress, {
   onStateChange: () => renderHud(),
@@ -85,7 +101,62 @@ function renderHud(): void {
   `;
 }
 
+function stopShrineLoop(): void {
+  if (shrineRafId !== null) {
+    cancelAnimationFrame(shrineRafId);
+    shrineRafId = null;
+  }
+}
+
+function stepShrineLoop(now: number): void {
+  if (activeModal !== 'shrine') {
+    stopShrineLoop();
+    return;
+  }
+  const dt = Math.min(0.05, Math.max(0, (now - shrineLastFrameMs) / 1000));
+  shrineLastFrameMs = now;
+
+  if (shrineRun.phase === 'question') {
+    const res = tickShrineTimer(shrineRun, dt);
+    shrineRun = res.state;
+    if (res.timedOut) {
+      progress.streak = 0;
+      oriAudio.playWrongAnswer();
+      renderHud();
+      renderModal();
+    } else {
+      const timerText = document.getElementById('shrine-timer-text');
+      const timerFill = document.getElementById('shrine-timer-fill');
+      if (timerText) timerText.textContent = `${shrineRun.timeLeft.toFixed(1)}s`;
+      if (timerFill) {
+        const pct = Math.max(0, Math.min(100, (shrineRun.timeLeft / SHRINE_QUESTION_TIME_LIMIT) * 100));
+        timerFill.style.width = `${pct}%`;
+        timerFill.style.background =
+          shrineRun.timeLeft <= 7
+            ? 'linear-gradient(90deg, #f87171, #fb923c)'
+            : 'linear-gradient(90deg, #38bdf8, #34d399)';
+      }
+    }
+  } else if (shrineRun.phase === 'qte' && shrineRun.qte) {
+    const nextQte = tickQte(shrineRun.qte, dt);
+    shrineRun = { ...shrineRun, qte: nextQte };
+    const cursorEl = document.getElementById('qte-cursor');
+    if (cursorEl) {
+      cursorEl.style.left = `${(nextQte.cursor * 100).toFixed(2)}%`;
+    }
+  }
+
+  shrineRafId = requestAnimationFrame(stepShrineLoop);
+}
+
+function startShrineLoop(): void {
+  stopShrineLoop();
+  shrineLastFrameMs = performance.now();
+  shrineRafId = requestAnimationFrame(stepShrineLoop);
+}
+
 function closeModal(): void {
+  stopShrineLoop();
   activeModal = null;
   modalBackdrop.classList.add('hidden');
   engine.paused = false;
@@ -96,6 +167,14 @@ function openModal(kind: InteractableKind | 'loadout' | 'victory'): void {
   activeModal = kind;
   engine.paused = true;
   engine.clearInputs();
+  if (kind === 'shrine') {
+    if (shrineRun.phase === 'result') {
+      shrineRun = createShrineRunState();
+    }
+    startShrineLoop();
+  } else {
+    stopShrineLoop();
+  }
   modalBackdrop.classList.remove('hidden');
   renderModal();
 }
@@ -104,42 +183,97 @@ function renderModal(): void {
   if (!activeModal) return;
 
   if (activeModal === 'shrine') {
-    modalTitle.textContent = 'Algebra Shrine';
-    modalBody.innerHTML = `
-      <div class="row-between" style="margin-bottom:12px;">
-        <div>Coins: <strong style="color:#fbbf24">${progress.coins}</strong> · Streak: <strong style="color:#38bdf8">${progress.streak}</strong></div>
-        <div class="tier-tabs">
-          <button class="btn-sm ${shrineTier === 1 ? 'active' : ''}" data-tier="1">Tier 1 (x ± b = c)</button>
-          <button class="btn-sm ${shrineTier === 2 ? 'active' : ''}" data-tier="2">Tier 2 (ax = c)</button>
-          <button class="btn-sm ${shrineTier === 3 ? 'active' : ''}" data-tier="3">Tier 3 (ax + b = c)</button>
-        </div>
-      </div>
-      <div class="equation-box">${currentQuestion.equation}</div>
-      <div class="choices-grid">
-        ${currentQuestion.choices
-          .map(
-            (c, idx) =>
-              `<button class="choice-btn" data-choice="${c}"><span class="key-badge">${idx + 1}</span> x = ${c}</button>`
-          )
-          .join('')}
-      </div>
-      <div class="feedback-line">${shrineFeedback}</div>
-    `;
+    modalTitle.textContent = 'Math Shrine';
 
-    modalBody.querySelectorAll('[data-tier]').forEach((el) => {
-      el.addEventListener('click', () => {
-        shrineTier = Number((el as HTMLElement).dataset.tier) as AlgebraTier;
-        currentQuestion = generateShrineQuestion(shrineTier);
-        shrineFeedback = `Switched to Tier ${shrineTier}.`;
+    if (shrineRun.phase === 'question') {
+      const q = shrineRun.question;
+      const timerPct = Math.max(0, Math.min(100, (shrineRun.timeLeft / SHRINE_QUESTION_TIME_LIMIT) * 100));
+      modalBody.innerHTML = `
+        <div class="shrine-meta">
+          <div>
+            Coins: <strong style="color:#fbbf24">${progress.coins}</strong> ·
+            Pending: <strong style="color:#34d399">+${shrineRun.pendingCoins}</strong>
+          </div>
+          <div>
+            <span class="topic-badge">${TOPIC_LABELS[q.topic]}</span>
+            <strong style="margin-left:6px; color:#7dd3fc;">Tier ${shrineRun.tier}/3 (+${TIER_COIN_REWARDS[shrineRun.tier]})</strong>
+          </div>
+        </div>
+        <div class="row-between" style="font-size:12px; color:#94a3b8; margin-bottom:4px;">
+          <span>30s Countdown (wrong or timeout resets to Tier 1)</span>
+          <strong id="shrine-timer-text" style="color:#f8fafc;">${shrineRun.timeLeft.toFixed(1)}s</strong>
+        </div>
+        <div class="timer-track"><div id="shrine-timer-fill" class="timer-fill" style="width:${timerPct}%"></div></div>
+        <div class="equation-box">${q.prompt}</div>
+        <div class="choices-grid">
+          ${q.choices
+            .map(
+              (c, idx) =>
+                `<button class="choice-btn" data-choice="${c}"><span class="key-badge">${idx + 1}</span> ${c}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="feedback-line">${shrineRun.feedback}</div>
+      `;
+
+      modalBody.querySelectorAll('[data-choice]').forEach((el) => {
+        el.addEventListener('click', () => {
+          submitShrineAnswer((el as HTMLElement).dataset.choice ?? '');
+        });
+      });
+    } else if (shrineRun.phase === 'qte' && shrineRun.qte) {
+      const qte = shrineRun.qte;
+      const zoneLeft = (qte.zoneStart * 100).toFixed(2);
+      const zoneWidth = ((qte.zoneEnd - qte.zoneStart) * 100).toFixed(2);
+      const cursorLeft = (qte.cursor * 100).toFixed(2);
+
+      modalBody.innerHTML = `
+        <div class="shrine-meta">
+          <div>Pending Batch: <strong style="color:#fbbf24">${shrineRun.pendingCoins} Coins</strong></div>
+          <div>QTE Step <strong style="color:#7dd3fc;">${qte.step} / 3</strong></div>
+        </div>
+        <div class="qte-box">
+          <div class="qte-steps">
+            ${[1, 2, 3]
+              .map((s) => {
+                const cls = s <= qte.hits ? 'hit' : s === qte.step ? 'active' : '';
+                return `<div class="qte-dot ${cls}"></div>`;
+              })
+              .join('')}
+          </div>
+          <div class="qte-bar" id="qte-bar" title="Click or press Space inside the green zone">
+            <div class="qte-zone" style="left:${zoneLeft}%; width:${zoneWidth}%;"></div>
+            <div class="qte-cursor" id="qte-cursor" style="left:${cursorLeft}%;"></div>
+          </div>
+          <div style="display:flex; justify-content:center;">
+            <button class="btn-primary" id="btn-qte-hit">Strike! [Space / Click]</button>
+          </div>
+        </div>
+        <div class="feedback-line">${shrineRun.feedback}</div>
+      `;
+
+      document.getElementById('qte-bar')?.addEventListener('click', handleQteTrigger);
+      document.getElementById('btn-qte-hit')?.addEventListener('click', handleQteTrigger);
+    } else {
+      const payout = shrineRun.lastPayout ?? 0;
+      const perfect = shrineRun.qte?.status === 'success';
+      modalBody.innerHTML = `
+        <div class="equation-box" style="color:${perfect ? '#34d399' : '#fbbf24'};">
+          +${payout} Coins Redeemed! (${perfect ? '100% Perfect QTE' : '65% QTE Miss Payout'})
+        </div>
+        <div class="feedback-line" style="margin-bottom:14px;">${shrineRun.feedback}</div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn-primary" id="btn-shrine-again">Start New Streak</button>
+          <button class="btn-sm" id="btn-shrine-done">Close [Esc]</button>
+        </div>
+      `;
+
+      document.getElementById('btn-shrine-again')?.addEventListener('click', () => {
+        shrineRun = createShrineRunState();
         renderModal();
       });
-    });
-
-    modalBody.querySelectorAll('[data-choice]').forEach((el) => {
-      el.addEventListener('click', () => {
-        submitShrineAnswer(Number((el as HTMLElement).dataset.choice));
-      });
-    });
+      document.getElementById('btn-shrine-done')?.addEventListener('click', closeModal);
+    }
   } else if (activeModal === 'shopkeeper') {
     modalTitle.textContent = 'Shopkeeper — Deterministic Upgrades';
     const hpCost = getStatUpgradeCost(progress.hpUpgradeCount);
@@ -377,25 +511,36 @@ function renderModal(): void {
   }
 }
 
-function submitShrineAnswer(chosen: number): void {
-  if (chosen === currentQuestion.answer) {
-    const reward = computeCoinReward(progress.streak);
-    progress.coins += reward.totalCoins;
-    progress.streak = reward.newStreak;
+function submitShrineAnswer(chosen: string): void {
+  const res = answerShrineQuestion(shrineRun, chosen);
+  shrineRun = res.state;
+  if (res.correct) {
+    progress.streak += 1;
     progress.bestStreak = Math.max(progress.bestStreak, progress.streak);
-    oriAudio.playCoinEarn();
-    shrineFeedback = `<span style="color:#34d399">Correct! +${reward.totalCoins} Coins (${reward.baseCoins} base + ${reward.streakBonus} streak)</span>`;
+    oriAudio.playUpgrade();
   } else {
     progress.streak = 0;
     oriAudio.playWrongAnswer();
-    shrineFeedback = `<span style="color:#f87171">Wrong (x = ${currentQuestion.answer}). Streak reset!</span>`;
   }
-  currentQuestion = generateShrineQuestion(shrineTier);
   renderHud();
   renderModal();
 }
 
-// Modal keyboard shortcuts (1-4 for Algebra Shrine, Esc to close)
+function handleQteTrigger(): void {
+  const res = triggerQteHit(shrineRun);
+  shrineRun = res.state;
+  if (res.finished) {
+    progress.coins += res.awardedCoins;
+    if (res.hit) oriAudio.playCoinEarn();
+    else oriAudio.playWrongAnswer();
+  } else if (res.hit) {
+    oriAudio.playUpgrade();
+  }
+  renderHud();
+  renderModal();
+}
+
+// Modal keyboard shortcuts (1-4 for Math Shrine, Space for QTE, Esc to close)
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && activeModal) {
     closeModal();
@@ -408,9 +553,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (activeModal === 'shrine') {
-    const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
-    if (idx !== -1 && currentQuestion.choices[idx] !== undefined) {
-      submitShrineAnswer(currentQuestion.choices[idx]);
+    if (shrineRun.phase === 'question') {
+      const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+      if (idx !== -1 && shrineRun.question.choices[idx] !== undefined) {
+        submitShrineAnswer(shrineRun.question.choices[idx]);
+      }
+    } else if (shrineRun.phase === 'qte' && e.code === 'Space') {
+      e.preventDefault();
+      handleQteTrigger();
     }
   }
 });
